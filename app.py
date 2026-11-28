@@ -1,0 +1,103 @@
+import os
+import re
+
+import joblib
+import numpy as np
+import streamlit as st
+from sklearn.feature_extraction.text import ENGLISH_STOP_WORDS
+
+st.set_page_config(page_title="Clothing Fit Predictor", page_icon="👗", layout="centered")
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+
+# ---- Text cleaning: must be EXACTLY the same as in the notebook (Step 3) ----
+WORDS_TO_KEEP = {
+    "not", "no", "nor", "too", "very", "much", "more", "less", "few",
+    "most", "least", "enough", "really", "quite", "almost", "little",
+    "bit", "down", "up", "out", "off", "over", "under", "above", "below",
+    "cannot", "fully",
+}
+STOP_WORDS = set(ENGLISH_STOP_WORDS) - WORDS_TO_KEEP
+
+
+def clean_text(text: str) -> str:
+    text = re.sub(r"[^a-zA-Z\s]", " ", text)
+    text = text.lower()
+    return " ".join(w for w in text.split() if w not in STOP_WORDS)
+
+
+@st.cache_resource
+def load_artifacts():
+    vectorizer = joblib.load(os.path.join(BASE_DIR, "tfidf_vectorizer.pkl"))
+    model = joblib.load(os.path.join(BASE_DIR, "best_model.pkl"))
+    return vectorizer, model
+
+
+def get_probabilities(model, vec):
+    """Return class probabilities (uses predict_proba, or a softmax of decision scores for Linear SVM)."""
+    if hasattr(model, "predict_proba"):
+        return model.predict_proba(vec)[0]
+    scores = model.decision_function(vec)[0]
+    e = np.exp(scores - scores.max())
+    return e / e.sum()
+
+
+LABEL_TEXT = {
+    "small": ("Runs Small", "🔽 Consider ordering a size up."),
+    "fit": ("True to Size", "✅ Your usual size should fit."),
+    "large": ("Runs Large", "🔼 Consider ordering a size down."),
+}
+
+st.title("👗 Clothing Fit Predictor")
+st.write(
+    "Paste a customer review of a clothing item and the model predicts whether the "
+    "item **runs small**, is **true to size**, or **runs large**."
+)
+
+try:
+    vectorizer, model = load_artifacts()
+except Exception as e:  # pragma: no cover
+    st.error(f"Could not load the model files: {e}")
+    st.stop()
+
+EXAMPLES = {
+    "Choose an example...": "",
+    "Runs small": "Beautiful dress but it runs very small, I had to return it and order two sizes up.",
+    "True to size": "Fits perfectly! True to size and very comfortable, the length was just right.",
+    "Runs large": "Way too big on me, it was baggy and huge around the waist. Order a size down.",
+}
+choice = st.selectbox("Try an example review", list(EXAMPLES.keys()))
+review = st.text_area("Customer review", value=EXAMPLES[choice], height=150,
+                      placeholder="e.g. The top is too tight around the chest, I should have ordered a larger size...")
+
+if st.button("Predict Fit", type="primary"):
+    if not review.strip():
+        st.warning("Please enter a review first.")
+    else:
+        cleaned = clean_text(review)
+        if not cleaned:
+            st.warning("The review has no usable words after cleaning. Please write a longer review.")
+        else:
+            vec = vectorizer.transform([cleaned])
+            pred = model.predict(vec)[0]
+            probs = get_probabilities(model, vec)
+            title, advice = LABEL_TEXT.get(pred, (pred, ""))
+
+            st.subheader(f"Prediction: {title}")
+            st.info(advice)
+
+            st.write("**Confidence for each class**")
+            for cls, p in sorted(zip(model.classes_, probs), key=lambda t: -t[1]):
+                st.progress(float(p), text=f"{LABEL_TEXT.get(cls, (cls,))[0]}: {p:.1%}")
+
+            with st.expander("See the cleaned text given to the model"):
+                st.code(cleaned)
+
+with st.sidebar:
+    st.header("About")
+    st.write(
+        "**Project:** AIC354 – Assignment 4\n\n"
+        "**Data:** ModCloth clothing fit reviews\n\n"
+        "**Features:** TF-IDF (unigrams + bigrams)\n\n"
+        f"**Model:** {type(model).__name__}"
+    )
