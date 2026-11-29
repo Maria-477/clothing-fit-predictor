@@ -135,7 +135,9 @@ if st.button("✨ Predict Fit", type="primary"):
 with st.sidebar:
     st.header("About")
     st.write(
-        "**Project:** AIC354 – Assignment 4\n\n"
+        "**Developer:** Maria Saeed\n\n"
+        "**Roll No:** FA24-BSE-062\n\n"
+        "**Project:** Assignment 4\n\n"
         "**Data:** ModCloth clothing fit reviews\n\n"
         "**Features:** TF-IDF (unigrams + bigrams)\n\n"
         f"**Model:** {type(model).__name__}"
